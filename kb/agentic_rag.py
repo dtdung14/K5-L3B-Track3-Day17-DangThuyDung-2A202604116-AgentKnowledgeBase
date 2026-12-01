@@ -84,22 +84,124 @@ def _context(evidence: dict[str, dict]) -> str:
 def judge(question: str, evidence: dict[str, dict], history: list[dict]) -> dict:
     """Ask the fast model for a sufficiency verdict + next action. Always returns a dict with
     keys sufficient (bool), missing (str), action (str), arg (str)."""
-    # Part 3 — TODO: build the prompt (question, evidence, previous actions), call llm.chat with
-    raise NotImplementedError("TODO(Part 3): build the prompt (question, evidence, previous actions), call llm.chat with")
+    history_lines = [
+        f"- {step.get('action', '')}: {step.get('arg', '')}"
+        for step in history
+    ]
+    history_text = "\n".join(history_lines) if history_lines else "(none)"
+
+    prompt = (
+        f"Question:\n{question}\n\n"
+        f"Evidence:\n{_context(evidence)}\n\n"
+        f"Previous actions:\n{history_text}"
+    )
+
+    raw = llm.chat(
+        prompt,
+        system=JUDGE_SYSTEM,
+        tier="fast",
+    )
+
+    parsed = llm.parse_json(raw, default={})
+    if not isinstance(parsed, dict):
+        parsed = {}
+
+    sufficient = bool(parsed.get("sufficient", False))
+    missing = str(parsed.get("missing") or "").strip()
+    action = str(parsed.get("action") or "answer").strip().lower()
+    arg = str(parsed.get("arg") or "").strip()
+
+    if action not in TOOLS and action != "answer":
+        action = "answer"
+
+    if sufficient:
+        action = "answer"
+
+    if action == "search" and not arg:
+        arg = missing or question
+
+    return {
+        "sufficient": sufficient,
+        "missing": missing,
+        "action": action,
+        "arg": arg,
+    }
 
 
 def answer(question: str, max_steps: int = 4) -> dict:
     """Run the loop. Returns {answer, pages, steps, sufficient, trace, context_tokens}.
 
-    1. Start with tool_search(question).
-    2. Up to max_steps times: verdict = judge(...); append it to the trace; stop if it says answer;
+1. Start with tool_search(question).
+2. Up to max_steps times: verdict = judge(...); append it to the trace; stop if it says answer;
        otherwise run TOOLS[action](arg) and add new items to the evidence (dedupe by id).
        If an action adds nothing new, stop (the agent is stuck).
-    3. generate(question, context). Record whether the last verdict was sufficient: that is the
+3. generate(question, context). Record whether the last verdict was sufficient: that is the
        signal for *selective generation* (you may abstain when it is False).
     """
-    # Part 3 — TODO: implement the loop described above
-    raise NotImplementedError("TODO(Part 3): implement the loop described above")
+    evidence: dict[str, dict] = {}
+
+    def add_items(items: list[dict] | None) -> int:
+        added_count = 0
+        for item in items or []:
+            item_id = item.get("id")
+            if item_id is not None and item_id not in evidence:
+                evidence[item_id] = item
+                added_count += 1
+        return added_count
+
+    # 1. Tìm kiếm ban đầu
+    initial_items = TOOLS["search"](question)
+    add_items(initial_items)
+
+    history: list[dict] = []
+    trace: list[dict] = []
+    steps = 0
+    last_verdict: dict | None = None
+
+    # 2. Vòng lặp kiểm soát tối đa max_steps bước
+    for _ in range(max_steps):
+        verdict = judge(question, evidence, history)
+        steps += 1
+        last_verdict = verdict
+
+        action = verdict["action"]
+        arg = verdict["arg"]
+
+        if action == "answer":
+            trace.append({**verdict, "added": 0})
+            break
+
+        tool_fn = TOOLS.get(action)
+        new_items = tool_fn(arg) if tool_fn else []
+        added = add_items(new_items)
+
+        trace.append({**verdict, "added": added})
+        history.append({"action": action, "arg": arg})
+
+        if added == 0:
+            break
+
+    # 3. Sinh câu trả lời từ ngữ cảnh đã thu thập
+    context = _context(evidence)
+    generated_answer = generate(question, context)
+    sufficient = bool(last_verdict.get("sufficient", False)) if last_verdict else False
+
+    pages: list[str] = []
+    seen_pages: set[str] = set()
+    for item in evidence.values():
+        slug = item.get("slug")
+        if slug and slug not in seen_pages:
+            seen_pages.add(slug)
+            pages.append(slug)
+
+    return {
+        "answer": generated_answer,
+        "pages": pages,
+        "steps": steps,
+        "sufficient": sufficient,
+        "trace": trace,
+        "context_tokens": llm.approx_tokens(context),
+    }
 
 
 if __name__ == "__main__":
