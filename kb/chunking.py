@@ -46,7 +46,93 @@ def heading_chunks(page: dict, max_chars: int = 2000) -> list[dict]:
       * Chunk text = breadcrumb + "\\n\\n" + body. Use _chunk() to build the dict.
     """
     # Part 2 — TODO: walk the lines, track the heading path, flush a chunk per section
-    raise NotImplementedError("TODO(Part 2): walk the lines, track the heading path, flush a chunk per section")
+    page_title = page.get("title", "")
+    text = page.get("markdown", "")
+
+    path: list[tuple[int, str]] = []  # chỉ lưu (level, heading_title) với level >= 2
+    buf: list[str] = []
+    chunks: list[dict] = []
+    in_code = False
+
+    def emit_body_pieces(breadcrumb: str, body: str) -> None:
+        if len(body) <= max_chars:
+            chunks.append(
+                _chunk(page, len(chunks), breadcrumb, f"{breadcrumb}\n\n{body}")
+            )
+            return
+
+        # Chia theo đoạn (cách nhau bởi dòng trống) để giữ từng mảnh ~max_chars
+        blocks = body.split("\n\n")
+        current_blocks: list[str] = []
+        current_len = 0
+
+        for block in blocks:
+            block_stripped = block.strip()
+            if not block_stripped:
+                continue
+
+            added_len = (
+                len(block_stripped)
+                if not current_blocks
+                else len(block_stripped) + 2
+            )
+            if current_blocks and current_len + added_len > max_chars:
+                piece_body = "\n\n".join(current_blocks)
+                chunks.append(
+                    _chunk(
+                        page, len(chunks), breadcrumb, f"{breadcrumb}\n\n{piece_body}"
+                    )
+                )
+                current_blocks = [block_stripped]
+                current_len = len(block_stripped)
+            else:
+                current_blocks.append(block_stripped)
+                current_len += added_len
+
+        if current_blocks:
+            piece_body = "\n\n".join(current_blocks)
+            chunks.append(
+                _chunk(
+                    page, len(chunks), breadcrumb, f"{breadcrumb}\n\n{piece_body}"
+                )
+            )
+
+    def flush() -> None:
+        body = "\n".join(buf).strip()
+        buf.clear()
+        if not body:
+            return
+        parts = [page_title] + [h for _, h in path]
+        breadcrumb = " > ".join(p for p in parts if p)
+        emit_body_pieces(breadcrumb, body)
+
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("```"):
+            in_code = not in_code
+            buf.append(line)
+            continue
+
+        if not in_code:
+            m = _HEADING.match(line)
+            if m:
+                flush()
+                hashes, heading_text = m.groups()[0], m.groups()[-1]
+                level = len(hashes)
+                if level == 1:
+                    path.clear()
+                else:
+                    while path and path[-1][0] >= level:
+                        path.pop()
+                    path.append((level, heading_text.strip()))
+                continue
+
+        buf.append(line)
+
+    flush()
+    return chunks
+
+        
 
 
 def _chunk(page: dict, i: int, breadcrumb: str, text: str) -> dict:
