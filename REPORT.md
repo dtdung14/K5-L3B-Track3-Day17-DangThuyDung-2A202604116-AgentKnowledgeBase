@@ -1,6 +1,6 @@
 # Báo cáo Lab Day 17 — Agent Knowledge Base
 
-**Họ tên:** Dang Thuy Dung · **MSSV:** 2A202604116 · **Provider / model:** `LLM_PROVIDER=openai`, `MODEL_STRONG=gpt-6.2-sol`, `MODEL_FAST=gpt-6-luna` · giá (USD / 1M token vào / ra): strong 2 / 10, fast 0.10 / 0.50
+**Họ tên:** Đặng Thùy Dung · **MSSV:** 2A202604116 · **Provider / model:** `LLM_PROVIDER=openai`, `MODEL_STRONG=gpt-6.2-sol`, `MODEL_FAST=gpt-6-luna` · giá (USD / 1M token vào / ra): strong 2 / 10, fast 0.10 / 0.50
 
 ## 0. Đọc repo (mục 0.1)
 
